@@ -15,6 +15,19 @@ cd /app/project
 # Variable to track the server process ID
 SERVER_PID=""
 
+# Function to detect package manager
+detect_package_manager() {
+    if command -v pnpm >/dev/null 2>&1 && [ -f pnpm-lock.yaml ]; then
+        echo "pnpm"
+    elif [ -f package-lock.json ]; then
+        echo "npm"
+    elif [ -f yarn.lock ]; then
+        echo "yarn"
+    else
+        echo "npm"
+    fi
+}
+
 # Function to start/restart the server
 start_server() {
     echo "Starting server..."
@@ -22,8 +35,15 @@ start_server() {
         echo "Using custom start command: $START_COMMAND"
         $START_COMMAND &
     else
-        echo "Using default command: pnpm dev"
-        pnpm dev &
+        PKG_MANAGER=$(detect_package_manager)
+        echo "Using $PKG_MANAGER for development server"
+        if [ "$PKG_MANAGER" = "pnpm" ]; then
+            pnpm dev &
+        elif [ "$PKG_MANAGER" = "yarn" ]; then
+            yarn dev &
+        else
+            npm run dev &
+        fi
     fi
     SERVER_PID=$!
     echo "Server started with PID: $SERVER_PID"
@@ -53,7 +73,14 @@ while true; do
 
         if [ "$NEEDS_INSTALL" = true ]; then
             echo "Installing dependencies..."
-            CI=true pnpm install
+            PKG_MANAGER=$(detect_package_manager)
+            if [ "$PKG_MANAGER" = "pnpm" ]; then
+                CI=true pnpm install
+            elif [ "$PKG_MANAGER" = "yarn" ]; then
+                CI=true yarn install --frozen-lockfile
+            else
+                CI=true npm ci 2>/dev/null || npm install
+            fi
             openssl md5 -r package.json | awk '{print $1}' > "$CHECKSUM_FILE"
             
             # Restart server after successful dependency installation
@@ -65,13 +92,28 @@ while true; do
             fi
         fi
     else
-        CI=true pnpm install
+        PKG_MANAGER=$(detect_package_manager)
+        if [ "$PKG_MANAGER" = "pnpm" ]; then
+            CI=true pnpm install
+        elif [ "$PKG_MANAGER" = "yarn" ]; then
+            CI=true yarn install --frozen-lockfile
+        else
+            CI=true npm ci 2>/dev/null || npm install
+        fi
     fi
   sleep 30
 done &
 
 # Install dependencies
-pnpm install
+PKG_MANAGER=$(detect_package_manager)
+echo "Installing dependencies with $PKG_MANAGER..."
+if [ "$PKG_MANAGER" = "pnpm" ]; then
+    pnpm install
+elif [ "$PKG_MANAGER" = "yarn" ]; then
+    yarn install --frozen-lockfile
+else
+    npm ci 2>/dev/null || npm install
+fi
 
 # Start the server using the function
 start_server

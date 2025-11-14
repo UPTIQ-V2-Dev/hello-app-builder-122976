@@ -1,4 +1,5 @@
 FROM node:22.17.0-alpine
+# Enable both npm and pnpm support
 ENV PNPM_HOME="/pnpm"
 ENV PATH="$PNPM_HOME:$PATH"
 RUN corepack enable
@@ -23,8 +24,11 @@ USER node
 WORKDIR /app/project
 
 COPY package.json .
-COPY pnpm-lock.yaml .
-RUN pnpm install
+# Copy both lock files if they exist
+COPY pnpm-lock.yaml* .
+COPY package-lock.json* .
+# Try pnpm first, fallback to npm
+RUN if [ -f pnpm-lock.yaml ]; then pnpm install; else npm install; fi
 
 EXPOSE 3000
 
